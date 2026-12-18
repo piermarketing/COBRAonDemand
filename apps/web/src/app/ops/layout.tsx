@@ -11,6 +11,7 @@ const nav = [
   { href: "/ops/companies", label: "Companies" },
   { href: "/ops/carriers", label: "Carriers" },
   { href: "/ops/outbox", label: "Outbox" },
+  { href: "/ops/inbound-email", label: "Inbound email" },
   { href: "/ops/pricing", label: "Pricing" },
   { href: "/ops/jobs", label: "Jobs" },
   { href: "/ops/audit", label: "Audit log" },

@@ -9,7 +9,9 @@ import {
   normalizeHeader,
   parseCensusCsv,
   parseCsv,
+  parseDate,
   parsePlansCsv,
+  parseTerminationEmail,
   plansTemplateCsv,
   sandboxSnapshot,
   signWebhook,
@@ -144,5 +146,27 @@ describe("webhook signatures", () => {
     expect(verifyWebhook({ secret, body: body + " ", timestamp: String(ts), signature: sig, nowSeconds: ts }).ok).toBe(false);
     expect(verifyWebhook({ secret, body, timestamp: String(ts), signature: sig, nowSeconds: ts + 301 }).ok).toBe(false);
     expect(verifyWebhook({ secret, body, timestamp: undefined, signature: sig }).ok).toBe(false);
+  });
+});
+
+describe("termination email parser (placeholder format)", () => {
+  it("reads labelled fields from a forwarded notice", () => {
+    const r = parseTerminationEmail({
+      text: "---------- Forwarded message ---------\nEmployee Name: Chen, Avery\nEmployee ID: E100\nTermination Date: 10/23/2026\nReason: Voluntary resignation\nSSN (last 4): ***-**-1111",
+    });
+    expect(r).toMatchObject({ complete: true, firstName: "Avery", lastName: "Chen", employeeId: "E100", terminationDate: "2026-10-23", reason: "Voluntary resignation", ssnLast4: "1111" });
+  });
+
+  it("handles other date and name formats", () => {
+    expect(parseTerminationEmail({ text: "Employee: Avery Chen\nTerm Date: December 31, 2026" })).toMatchObject({ firstName: "Avery", lastName: "Chen", terminationDate: "2026-12-31", complete: true });
+    expect(parseDate("31 Dec 2026")).toBe("2026-12-31");
+    expect(parseDate("2026-02-30")).toBeUndefined();
+  });
+
+  it("reports what it could not read instead of guessing", () => {
+    const r = parseTerminationEmail({ text: "Please see attached." });
+    expect(r.complete).toBe(false);
+    expect(r.problems).toHaveLength(2);
+    expect(parseTerminationEmail({ text: "Employee: Avery Chen\nTermination Date: sometime soon" }).problems[0]).toMatch(/termination date/);
   });
 });

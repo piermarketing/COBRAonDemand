@@ -16,3 +16,4 @@ export * from "./dashboard";
 export * from "./ops";
 export * from "./tasks";
 export * from "./messaging";
+export * from "./inbound-email";

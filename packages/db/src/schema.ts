@@ -105,6 +105,8 @@ export const companies = pgTable("companies", {
   regime: text("regime", { enum: ["federal", "state", "none"] }),
   stateExtensionApplies: boolean("state_extension_applies").notNull().default(false),
   status: text("status", { enum: ["onboarding", "live", "suspended"] }).notNull().default("onboarding"),
+  /** Unguessable local part of this employer's inbound email address (termination emails). */
+  inboundToken: text("inbound_token").unique().$defaultFn(() => crypto.randomUUID().replace(/-/g, "").slice(0, 16)),
   planName: text("plan_name"),
   planYearStart: day("plan_year_start"),
   planAdministratorName: text("plan_administrator_name"),
@@ -332,7 +334,7 @@ export const qualifyingEvents = pgTable(
     sendBy: day("send_by").notNull(),
     autoProceedOn: day("auto_proceed_on"),
     status: text("status", { enum: ["pending_confirmation", "scheduled", "ready", "sent", "cancelled", "no_coverage", "needs_review"] }).notNull(),
-    source: text("source", { enum: ["sync", "census", "manual", "beneficiary", "takeover"] }).notNull(),
+    source: text("source", { enum: ["sync", "census", "manual", "beneficiary", "takeover", "email"] }).notNull(),
     reason: text("reason"),
     grossMisconduct: boolean("gross_misconduct").notNull().default(false),
     subsidyMonths: integer("subsidy_months"),
@@ -737,3 +739,24 @@ export const processedWebhooks = pgTable("processed_webhooks", {
   provider: text("provider").notNull(),
   receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Inbound emails (e.g. Employee Navigator termination notices): raw message plus what we did with it. */
+export const inboundEmails = pgTable(
+  "inbound_emails",
+  {
+    id: id(),
+    companyId: text("company_id").references(() => companies.id, { onDelete: "cascade" }),
+    /** Provider message id, for de-duplication. */
+    messageId: text("message_id").notNull(),
+    fromAddress: text("from_address").notNull(),
+    toAddress: text("to_address").notNull(),
+    subject: text("subject"),
+    textBody: text("text_body"),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    status: text("status", { enum: ["event_created", "needs_review", "duplicate", "rejected"] }).notNull(),
+    parsed: jsonb("parsed"),
+    eventId: text("event_id"),
+    note: text("note"),
+  },
+  (t) => [uniqueIndex("inbound_emails_message").on(t.messageId, t.toAddress)],
+);

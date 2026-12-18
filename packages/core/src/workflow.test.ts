@@ -256,4 +256,28 @@ describe("full COBRA lifecycle", () => {
       ["Gold PPO 500", "email_carrier", "cobra@health.example", "2027-01-31"],
     ]);
   }, 60_000);
+
+  it("opens a held termination event from a forwarded email, and routes unreadable or unknown ones to a person", async () => {
+    const db = await getDb();
+    const [co] = await db.select().from(tables.companies).where(eq(tables.companies.id, companyId));
+    const to = [core.inboundAddressFor(co!.inboundToken!)];
+    const base = { from: "Employee Navigator <noreply@employeenavigator.com>", to };
+
+    expect(await core.processInboundEmail({ ...base, to: ["cobra-nope@inbound.cobraondemand.com"], messageId: "m0", text: "x" })).toEqual({ status: "unknown_recipient" });
+
+    const ok = await core.processInboundEmail({ ...base, messageId: "m1", subject: "Termination", text: "Employee Name: Stone, Emery\nTermination Date: 2026-10-29\nReason: Voluntary" });
+    expect(ok.status).toBe("event_created");
+    const ev = await core.getEvent(companyId, ok.eventId!);
+    expect(ev).toMatchObject({ source: "email", status: "pending_confirmation", eventDate: "2026-10-29" });
+
+    // Same message again, and the same termination in a new message, are both de-duplicated.
+    expect((await core.processInboundEmail({ ...base, messageId: "m1", text: "x" })).status).toBe("duplicate");
+    expect((await core.processInboundEmail({ ...base, messageId: "m2", text: "Employee Name: Emery Stone\nTermination Date: 10/29/2026" })).status).toBe("duplicate");
+
+    expect((await core.processInboundEmail({ ...base, messageId: "m3", text: "Employee Name: Nobody Here\nTermination Date: 2026-10-29" })).status).toBe("needs_review");
+    expect((await core.processInboundEmail({ ...base, messageId: "m4", text: "See attached." })).status).toBe("needs_review");
+    const openTasks = (await core.listTasks()).filter((t) => t.task.type === "inbound_email");
+    expect(openTasks).toHaveLength(2);
+  }, 60_000);
+
 });

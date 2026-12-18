@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getIntegrations, listEvents, today } from "@cod/core";
+import { getIntegrations, inboundAddressFor, listEvents, today } from "@cod/core";
 import { deadlineUrgency, EVENT_LABELS, QUALIFYING_EVENT_TYPES } from "@cod/rules";
 import { ActionForm, SubmitButton } from "@/components/form";
 import { Badge, Card, Field, Input, PageHeader, Select, Table } from "@/components/ui";
@@ -54,6 +54,15 @@ export default async function EventsPage() {
           empty="No qualifying events yet."
         />
       </Card>
+
+      {company.inboundToken && (
+        <Card title="Terminations by email">
+          <p className="text-sm text-ink-soft">
+            Don&apos;t have a live connection to your benefits system? Forward each termination notice (for example the one Employee Navigator emails you) to the address below. We read it, match the employee and open a termination event that waits for your one-tap confirmation. Anything we can&apos;t read goes to our team.
+          </p>
+          <p className="mt-3 select-all rounded-md bg-paper px-3 py-2 font-mono text-sm text-ink">{inboundAddressFor(company.inboundToken)}</p>
+        </Card>
+      )}
 
       {company.status === "live" && (
         <Card title="Report an event manually">

@@ -25,7 +25,7 @@ export interface CreateEventInput {
   employeeId: string;
   type: QualifyingEventType;
   eventDate: string;
-  source: "sync" | "census" | "manual" | "beneficiary";
+  source: "sync" | "census" | "manual" | "beneficiary" | "email";
   reason?: string;
   /** The dependent losing coverage, for divorce, separation or a child aging out. */
   dependentId?: string;
@@ -185,7 +185,7 @@ export async function createQualifyingEvent(input: CreateEventInput) {
 
   const futureDated = compareDates(input.eventDate, asOf) > 0;
   const urgent = mustSendImmediately(deadlines.electionNoticeSendBy, asOf);
-  const hold = (input.source === "sync" || input.source === "census") && company.settings.sendMode === "hold" && !urgent;
+  const hold = ((input.source === "sync" || input.source === "census") && company.settings.sendMode === "hold" && !urgent) || (input.source === "email" && !urgent);
   const status = futureDated ? "scheduled" : hold ? "pending_confirmation" : "ready";
   const subsidy = input.subsidy === undefined ? company.settings.defaultSubsidy ?? null : input.subsidy;
 

@@ -6,3 +6,4 @@ export * from "./detect";
 export * from "./rates";
 export * from "./webhooks";
 export * from "./sandbox";
+export * from "./email";
