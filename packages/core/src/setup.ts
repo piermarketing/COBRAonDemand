@@ -12,6 +12,7 @@ import {
 } from "@cod/integrations";
 import { isCobraEligiblePlanType, TIERS, type PlanType, type Tier } from "@cod/rules";
 import { audit, type Actor } from "./audit";
+import { carrierIdFor } from "./carriers";
 import { getCompany, setModuleStatus, UserError } from "./companies";
 import { today } from "./env";
 
@@ -129,6 +130,7 @@ export async function importCanonical(companyId: string, input: ImportInput, sou
         companyId,
         code: p.sourceId,
         carrierName: p.carrier,
+        carrierId: await carrierIdFor(tx, p.carrier),
         name: p.name,
         type: p.type,
         groupNumber: p.groupNumber ?? null,

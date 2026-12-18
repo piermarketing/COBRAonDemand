@@ -19,6 +19,7 @@ import {
 } from "@cod/rules";
 import { audit, type Actor } from "./audit";
 import { postLedger } from "./billing";
+import { notifyCarriers } from "./carriers";
 import { getCompany, getCompanyBySlug, hashPassword, UserError, verifyPassword } from "./companies";
 import { isProduction, today } from "./env";
 import { sendEmail, sendSms } from "./messaging";
@@ -446,18 +447,7 @@ export async function activateCoverage(eventId: string) {
   const reinstated = toActivate.filter((q) => q.status === "elected");
   if (reinstated.length === 0) return;
   const company = await getCompany(qbs[0]!.companyId);
-  const { lines } = await householdPremiums(eventId);
-  if (company.hrContactEmail) {
-    await sendEmail(
-      company.hrContactEmail,
-      "COBRA enrollment: please reinstate coverage with the carrier",
-      [
-        "The following people elected COBRA and paid their first premium. Please send this enrollment to the carrier (coverage is retroactive, no gap):",
-        ...reinstated.map((q) => `• ${q.firstName} ${q.lastName} (${q.relationship}), COBRA from ${q.cobraStart} through ${q.maxCoverageEnd}`),
-        ...lines.map((l) => `Plan: ${l.planName}, tier ${TIER_LABELS[l.tier]}`),
-      ].join("\n"),
-      { companyId: company.id, relatedType: "qualifying_event", relatedId: eventId },
-    );
-  }
+  // Elected and paid: the carrier reinstates coverage back to the COBRA start (CAR-2).
+  await notifyCarriers({ eventId, action: "reinstate", qbIds: reinstated.map((q) => q.id), effectiveDate: reinstated[0]!.cobraStart });
   await audit({ type: "system" }, { companyId: company.id, action: "coverage.activated", entityType: "qualifying_event", entityId: eventId, after: { beneficiaries: reinstated.map((q) => q.id) } });
 }

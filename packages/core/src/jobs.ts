@@ -25,6 +25,7 @@ import { today } from "./env";
 import { sendLifecycleNotice } from "./lifecycle-notices";
 import { sendEmail } from "./messaging";
 import { sendEventPackets } from "./notices";
+import { notifyCarriers } from "./carriers";
 import { openTask } from "./tasks";
 
 /**
@@ -242,17 +243,21 @@ export async function gracePeriodCheckJob(asOf = today()) {
           body: `The premium due ${inv.dueDate} was not paid in full by the end of the grace period (${inv.finalPaymentDate}). Coverage ended as of ${addDays(inv.periodStart, -1)}.`,
           dedupeKey: `early-termination-${inv.id}`,
         });
-        const company = await getCompany(inv.companyId);
-        if (company.hrContactEmail) {
-          await sendEmail(company.hrContactEmail, "COBRA terminated for nonpayment: notify the carrier", ended.map((q) => `• ${q.firstName} ${q.lastName}: coverage ends ${addDays(inv.periodStart, -1)}`).join("\n"), { companyId: company.id, relatedType: "qualifying_event", relatedId: inv.eventId });
-        }
+        await notifyCarriers({ eventId: inv.eventId, action: "terminate", qbIds: ended.map((q) => q.id), effectiveDate: addDays(inv.periodStart, -1), reason: "nonpayment" });
       }
     }
   }
   return { warned, terminated };
 }
 
-/** Daily: warn 60 and 30 days before the maximum coverage date; end coverage on it. */
+const CONVERSION_TEXT =
+  "If your plan offers a conversion option, you can convert to an individual policy with the carrier when COBRA ends. Ask the carrier within 180 days before your COBRA ends. Losing COBRA at the end of the maximum period also opens a 60-day Marketplace special enrollment period.";
+
+/**
+ * Daily: reminders before the maximum coverage date, starting 180 days out
+ * with the conversion-rights notice (NOT-17); then the completion letter and a
+ * carrier termination on the date. Only the nearest reminder due is sent.
+ */
 export async function maxCoverageCheckJob(asOf = today()) {
   const db = await getDb();
   const live = await db.select().from(tables.qualifiedBeneficiaries).where(inArray(tables.qualifiedBeneficiaries.status, ["active", "grace"]));
@@ -266,26 +271,26 @@ export async function maxCoverageCheckJob(asOf = today()) {
       await sendLifecycleNotice({
         eventId: q.eventId,
         qbIds: [q.id],
-        type: "coverage_ending",
-        subject: "Your COBRA coverage has reached its maximum period",
-        body: `COBRA coverage for ${q.firstName} ${q.lastName} ended on ${q.maxCoverageEnd}.${company.stateExtensionApplies ? " You may be able to continue coverage through Cal-COBRA with your carrier for up to 36 months total; your carrier will contact you." : ""}`,
+        type: "completion",
+        subject: "Your COBRA coverage is complete",
+        body: `COBRA coverage for ${q.firstName} ${q.lastName} ended on ${q.maxCoverageEnd}, the end of the maximum coverage period.${company.stateExtensionApplies ? " You may be able to continue coverage through Cal-COBRA with your carrier for up to 36 months total; your carrier will contact you." : ""} ${CONVERSION_TEXT}`,
         dedupeKey: `max-end-${q.id}`,
       });
+      await notifyCarriers({ eventId: q.eventId, action: "terminate", qbIds: [q.id], effectiveDate: q.maxCoverageEnd, reason: "max_coverage_reached" });
       ended++;
       continue;
     }
-    for (const w of COMPANY_POLICY.maxCoverageWarningDays) {
-      if (daysLeft <= w) {
-        const sentNow = await sendLifecycleNotice({
-          eventId: q.eventId,
-          qbIds: [q.id],
-          type: "coverage_ending",
-          subject: `Your COBRA coverage ends ${q.maxCoverageEnd}`,
-          body: `COBRA coverage for ${q.firstName} ${q.lastName} ends on ${q.maxCoverageEnd}. Losing COBRA at the end of the maximum period opens a Marketplace special enrollment period.`,
-          dedupeKey: `max-warn-${q.id}-${w}`,
-        });
-        if (sentNow) warned++;
-      }
+    const due = [...COMPANY_POLICY.maxCoverageWarningDays].sort((a, b) => a - b).find((w) => daysLeft <= w);
+    if (due !== undefined) {
+      const sentNow = await sendLifecycleNotice({
+        eventId: q.eventId,
+        qbIds: [q.id],
+        type: due >= 180 ? "conversion_notice" : "coverage_ending",
+        subject: `Your COBRA coverage ends ${q.maxCoverageEnd}`,
+        body: `COBRA coverage for ${q.firstName} ${q.lastName} ends on ${q.maxCoverageEnd}. ${CONVERSION_TEXT}`,
+        dedupeKey: `max-warn-${q.id}-${due}`,
+      });
+      if (sentNow) warned++;
     }
   }
   return { warned, ended };

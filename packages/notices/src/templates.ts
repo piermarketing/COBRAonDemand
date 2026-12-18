@@ -26,7 +26,13 @@ export const TEMPLATE_VERSIONS = {
   shortfall_cure: "shortfall-2026.10.1",
   grace_warning: "grace-warning-2026.10.1",
   early_termination: "early-termination-2026.10.1",
-  coverage_ending: "coverage-ending-2026.10.1",
+  coverage_ending: "coverage-ending-2026.12.1",
+  conversion_notice: "conversion-2026.12.1",
+  completion: "completion-2026.12.1",
+  rate_change: "rate-change-2026.12.1",
+  extension: "extension-2026.12.1",
+  takeover_welcome: "takeover-welcome-2026.12.1",
+  age_out_warning: "age-out-2026.12.1",
 } as const;
 export type TemplateId = keyof typeof TEMPLATE_VERSIONS;
 

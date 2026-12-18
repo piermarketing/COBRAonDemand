@@ -160,6 +160,12 @@ describe("full COBRA lifecycle", () => {
     const paid = await core.payInvoice(invoice!.id, method.id, { type: "enrollee", id: qbId });
     expect(paid.status).toBe("paid");
     expect((await qbsFor(eventId)).map((q) => q.status)).toEqual(["active", "active", "active"]);
+    // CAR-2: one reinstatement per plan; carriers without an enrollment email go to the employer to forward.
+    const reinstated = await core.listCarrierUpdates({ eventId });
+    expect(reinstated.map((r) => [r.update.action, r.update.details.plan, r.update.channel, r.update.qbIds.length]).sort()).toEqual([
+      ["reinstate", "Dental PPO", "email_employer", 2],
+      ["reinstate", "Gold PPO 500", "email_employer", 3],
+    ]);
     expect(await core.loginEnrollee(slug, "avery.chen@example.com", "another-long-pass")).toMatchObject({ eventId });
   }, 60_000);
 
@@ -205,6 +211,8 @@ describe("full COBRA lifecycle", () => {
     process.env.COD_TODAY = "2027-02-03";
     // Remove autopay so February's invoice goes unpaid.
     const db = await getDb();
+    const health = (await core.listCarriers()).find((c) => c.name === "Sample Health Co")!;
+    await core.updateCarrier(health.id, { contactName: "", contactEmail: "cobra@health.example", phone: "", enrollmentMethod: "email", notes: "" }, user);
     await db.update(tables.paymentMethods).set({ autopay: false });
     await core.runJob("generate-invoices");
     process.env.COD_TODAY = "2027-02-20";
@@ -214,5 +222,10 @@ describe("full COBRA lifecycle", () => {
     const r = await core.runJob("grace-period-check");
     expect(r.terminated).toBe(3);
     expect((await qbsFor(eventId)).every((q) => q.status === "terminated" && q.terminationReason === "nonpayment")).toBe(true);
+    const terms = (await core.listCarrierUpdates({ eventId })).filter((r) => r.update.action === "terminate");
+    expect(terms.map((r) => [r.update.details.plan, r.update.channel, r.update.sentTo, r.update.effectiveDate]).sort()).toEqual([
+      ["Dental PPO", "email_employer", "hr@harbor.example", "2027-01-31"],
+      ["Gold PPO 500", "email_carrier", "cobra@health.example", "2027-01-31"],
+    ]);
   }, 60_000);
 });

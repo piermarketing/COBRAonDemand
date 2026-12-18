@@ -13,7 +13,10 @@ import { sendEmail, sendPrintMail } from "./messaging";
 export async function sendLifecycleNotice(opts: {
   eventId: string;
   qbIds: string[];
-  type: Extract<TemplateId, "premium_due" | "shortfall_cure" | "grace_warning" | "early_termination" | "coverage_ending" | "general_notice">;
+  type: Extract<
+    TemplateId,
+    "premium_due" | "shortfall_cure" | "grace_warning" | "early_termination" | "coverage_ending" | "conversion_notice" | "completion" | "rate_change" | "extension" | "takeover_welcome"
+  >;
   subject: string;
   body: string;
   /** Dedupe key: the same key is never sent twice for an event. */

@@ -1,6 +1,6 @@
 "use server";
 
-import { replacePriceTiers, resolveTask, runAllJobs, runJob, type JobName } from "@cod/core";
+import { carrierSchema, confirmCarrierUpdate, replacePriceTiers, resolveTask, runAllJobs, runJob, updateCarrier, type JobName } from "@cod/core";
 import type { PriceTier } from "@cod/billing";
 import { revalidatePath } from "next/cache";
 import { str, toFormError, type FormState } from "@/lib/actions";
@@ -43,6 +43,28 @@ export async function savePricingAction(_: FormState, fd: FormData): Promise<For
     await replacePriceTiers(tiers, str(fd, "reason"), actor);
     revalidatePath("/ops/pricing");
     return { ok: "Pricing updated. New charges use these tiers." };
+  } catch (err) {
+    return toFormError(err);
+  }
+}
+
+export async function saveCarrierAction(carrierId: string, _: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const { actor } = await requireOps();
+    await updateCarrier(carrierId, carrierSchema.parse(Object.fromEntries(fd)), actor);
+    revalidatePath("/ops/carriers");
+    return { ok: "Saved." };
+  } catch (err) {
+    return toFormError(err);
+  }
+}
+
+export async function confirmCarrierUpdateAction(updateId: string, _: FormState): Promise<FormState> {
+  try {
+    const { actor } = await requireOps();
+    await confirmCarrierUpdate(updateId, actor);
+    revalidatePath("/ops/carriers");
+    return { ok: "Confirmed." };
   } catch (err) {
     return toFormError(err);
   }

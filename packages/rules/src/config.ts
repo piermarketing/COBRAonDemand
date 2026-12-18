@@ -101,6 +101,6 @@ export const COMPANY_POLICY = {
   /** Ops is alerted when an unsent notice is this close to its deadline. */
   opsAlertDaysBeforeDeadline: 2,
   gracePeriodWarningDays: [15, 25],
-  maxCoverageWarningDays: [60, 30],
+  maxCoverageWarningDays: [180, 60, 30],
   defaultAutoProceedDays: 3,
 };

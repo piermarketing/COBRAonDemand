@@ -16,7 +16,8 @@ import {
 import { audit, SYSTEM, type Actor } from "./audit";
 import { recordEmployerCharge } from "./billing";
 import { getCompany } from "./companies";
-import { ADMINISTRATOR, enrolleeUrl, today } from "./env";
+import { administratorForCompany } from "./administrators";
+import { enrolleeUrl, today } from "./env";
 import { sendEmail, sendPrintMail, sendSms } from "./messaging";
 
 export const E_DELIVERY_DISCLOSURE_VERSION = "edelivery-2026.10-draft";
@@ -84,6 +85,7 @@ export async function sendEventPackets(eventId: string, actor: Actor = SYSTEM) {
   const noticeDate = today();
   const electionDeadline = electionWindowEnd(noticeDate, event.lossOfCoverageDate);
   const url = enrolleeUrl(company.slug);
+  const administrator = await administratorForCompany(company.id);
 
   const groups = new Map<string, typeof qbs>();
   for (const qb of qbs) {
@@ -125,7 +127,7 @@ export async function sendEventPackets(eventId: string, actor: Actor = SYSTEM) {
         state: company.state,
         hrContact: company.hrContactName ?? undefined,
       },
-      administrator: ADMINISTRATOR,
+      administrator,
       planName: company.planName ?? `${company.legalName} Group Health Plan`,
       event: { type: event.type as PacketContext["event"]["type"], eventDate: event.eventDate, lossOfCoverageDate: event.lossOfCoverageDate, cobraStart: group[0]!.cobraStart },
       addressee: { name: `${addressee.firstName} ${addressee.lastName}`, addressLines: addressLines(addressee.address), email: addressee.email ?? undefined },
@@ -142,7 +144,7 @@ export async function sendEventPackets(eventId: string, actor: Actor = SYSTEM) {
     };
 
     const packet = buildPacket(ctx);
-    const pdf = await renderPacketPdf(packet, { administratorName: ADMINISTRATOR.name });
+    const pdf = await renderPacketPdf(packet, { administratorName: administrator.name });
     const doc = await storeDocument(company.id, packet.kind === "election" ? "election_packet" : "unavailability_notice", pdf);
 
     const email = addressee.email;

@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { today } from "@cod/core";
+import { listCarrierUpdates, today } from "@cod/core";
 import { deadlineUrgency, EVENT_LABELS, QB_STATUS_LABELS, type QbStatus } from "@cod/rules";
 import { ActionForm, SubmitButton } from "@/components/form";
 import { Alert, Badge, Card, Input, PageHeader, Table } from "@/components/ui";
 import { requireEmployer } from "@/lib/auth";
 import { eventDetail } from "@/lib/data";
 import { date, dateTime, humanize, money } from "@/lib/format";
-import { cancelEventAction, confirmEventAction } from "../../actions";
+import { cancelEventAction, confirmCarrierUpdateAction, confirmEventAction } from "../../actions";
 
 const DONE: Record<string, string> = {
   sent: "Confirmed. The election packet has been sent.",
@@ -22,6 +22,7 @@ export default async function EventPage({ params, searchParams }: { params: Prom
   const d = await eventDetail(company.id, id);
   if (!d) notFound();
   const { event, employee, qbs, notices, invoices } = d;
+  const carrierUpdates = await listCarrierUpdates({ eventId: event.id, companyId: company.id });
   const u = deadlineUrgency(event.sendBy, today());
   const open = ["pending_confirmation", "scheduled", "ready"].includes(event.status);
 
@@ -79,6 +80,27 @@ export default async function EventPage({ params, searchParams }: { params: Prom
           empty="No notices sent yet."
         />
       </Card>
+
+      {carrierUpdates.length > 0 && (
+        <Card title="Carrier updates">
+          <Table
+            headers={["Action", "Plan", "Effective", "Sent to", "Status"]}
+            rows={carrierUpdates.map(({ update: u }) => [
+              humanize(u.action),
+              String(u.details.plan ?? ""),
+              date(u.effectiveDate),
+              u.channel === "email_carrier" ? `Carrier (${u.sentTo})` : "You, to send to the carrier",
+              u.confirmedAt ? (
+                <Badge key="s" tone="ok">Confirmed</Badge>
+              ) : (
+                <ActionForm key="s" action={confirmCarrierUpdateAction.bind(null, u.id)} className="">
+                  <SubmitButton variant="secondary">Mark done</SubmitButton>
+                </ActionForm>
+              ),
+            ])}
+          />
+        </Card>
+      )}
 
       {invoices.length > 0 && (
         <Card title="Premium invoices">

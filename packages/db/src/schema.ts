@@ -47,8 +47,48 @@ export const users = pgTable("users", {
   createdAt: createdAt(),
 });
 
+/** The house administrator. Every employer belongs to an administrator; COBRA on Demand itself is this one. */
+export const HOUSE_ADMINISTRATOR_ID = "house";
+
+export type AdministratorBranding = { primaryColor?: string; logoUrl?: string };
+
+/**
+ * PLT-1: the tenant layer above employers. COBRA on Demand is the house
+ * administrator; TPAs, brokers and PEOs become administrators with their own
+ * employers, users, contact details on notices, and (later) branding and fees.
+ */
+export const administrators = pgTable("administrators", {
+  id: id(),
+  slug: text("slug").notNull().unique(),
+  kind: text("kind", { enum: ["house", "tpa", "broker", "peo", "bank"] }).notNull(),
+  name: text("name").notNull(),
+  addressLines: jsonb("address_lines").$type<string[]>().notNull().default([]),
+  phone: text("phone"),
+  email: text("email"),
+  website: text("website"),
+  caAdministratorCertificate: text("ca_administrator_certificate"),
+  /** Remittance address for mailed checks (the lockbox), shown on invoices and coupons. */
+  paymentAddressLines: jsonb("payment_address_lines").$type<string[]>(),
+  branding: jsonb("branding").$type<AdministratorBranding>().notNull().default({}),
+  status: text("status", { enum: ["active", "suspended"] }).notNull().default("active"),
+  createdAt: createdAt(),
+});
+
+export const administratorUsers = pgTable(
+  "administrator_users",
+  {
+    id: id(),
+    administratorId: text("administrator_id").notNull().references(() => administrators.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    role: text("role", { enum: ["admin", "staff", "read_only"] }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("administrator_users_admin_user").on(t.administratorId, t.userId)],
+);
+
 export const companies = pgTable("companies", {
   id: id(),
+  administratorId: text("administrator_id").notNull().default(HOUSE_ADMINISTRATOR_ID).references(() => administrators.id),
   slug: text("slug").notNull().unique(),
   legalName: text("legal_name").notNull(),
   dba: text("dba"),
@@ -161,6 +201,19 @@ export const syncRuns = pgTable("sync_runs", {
   errors: jsonb("errors"),
 });
 
+/** CAR-1: shared carrier directory, matched to plans by name on import. */
+export const carriers = pgTable("carriers", {
+  id: id(),
+  name: text("name").notNull().unique(),
+  contactName: text("contact_name"),
+  contactEmail: text("contact_email"),
+  phone: text("phone"),
+  /** How the carrier learns about COBRA elections and terminations. */
+  enrollmentMethod: text("enrollment_method", { enum: ["employer", "email", "portal", "edi"] }).notNull().default("employer"),
+  notes: text("notes"),
+  createdAt: createdAt(),
+});
+
 export const plans = pgTable(
   "plans",
   {
@@ -168,6 +221,7 @@ export const plans = pgTable(
     companyId: companyRef(),
     code: text("code").notNull(),
     carrierName: text("carrier_name").notNull(),
+    carrierId: text("carrier_id").references(() => carriers.id),
     name: text("name").notNull(),
     type: text("type").notNull(),
     groupNumber: text("group_number"),
@@ -278,7 +332,7 @@ export const qualifyingEvents = pgTable(
     sendBy: day("send_by").notNull(),
     autoProceedOn: day("auto_proceed_on"),
     status: text("status", { enum: ["pending_confirmation", "scheduled", "ready", "sent", "cancelled", "no_coverage", "needs_review"] }).notNull(),
-    source: text("source", { enum: ["sync", "census", "manual", "beneficiary"] }).notNull(),
+    source: text("source", { enum: ["sync", "census", "manual", "beneficiary", "takeover"] }).notNull(),
     reason: text("reason"),
     grossMisconduct: boolean("gross_misconduct").notNull().default(false),
     subsidyMonths: integer("subsidy_months"),
@@ -302,6 +356,7 @@ export const enrolleeAccounts = pgTable(
     email: text("email").notNull(),
     phone: text("phone"),
     passwordHash: text("password_hash").notNull(),
+    processorCustomerId: text("processor_customer_id"),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("enrollee_accounts_company_email").on(t.companyId, t.email)],
@@ -370,7 +425,9 @@ export const premiumInvoices = pgTable(
     companyId: companyRef(),
     eventId: text("event_id").notNull().references(() => qualifyingEvents.id, { onDelete: "cascade" }),
     accountId: text("account_id").references(() => enrolleeAccounts.id),
-    kind: text("kind", { enum: ["initial", "monthly"] }).notNull(),
+    kind: text("kind", { enum: ["initial", "monthly", "takeover"] }).notNull(),
+    /** Short code printed on invoices and coupons so mailed checks can be matched (PAY-2). */
+    reference: text("reference").unique(),
     periodStart: day("period_start").notNull(),
     periodEnd: day("period_end").notNull(),
     dueDate: day("due_date").notNull(),
@@ -389,10 +446,19 @@ export const payments = pgTable("payments", {
   companyId: companyRef(),
   invoiceId: text("invoice_id").notNull().references(() => premiumInvoices.id, { onDelete: "cascade" }),
   methodId: text("method_id").references(() => paymentMethods.id),
+  method: text("method", { enum: ["card", "ach", "check", "third_party", "takeover"] }).notNull().default("card"),
   amount: integer("amount").notNull(),
+  /** Date the payment was made (postmark or initiation): decides whether it was timely. */
   paidOn: day("paid_on").notNull(),
   processorRef: text("processor_ref"),
-  status: text("status", { enum: ["succeeded", "failed", "refunded"] }).notNull(),
+  status: text("status", { enum: ["pending", "succeeded", "failed", "refunded"] }).notNull(),
+  failureReason: text("failure_reason"),
+  /** Who paid when it isn't the enrollee (e.g. Medi-Cal HIPP), and the check number for mailed payments. */
+  payerName: text("payer_name"),
+  checkNumber: text("check_number"),
+  lockboxItemId: text("lockbox_item_id"),
+  remittanceId: text("remittance_id"),
+  refundedAmount: integer("refunded_amount").notNull().default(0),
   createdAt: createdAt(),
 });
 
@@ -460,6 +526,7 @@ export const billingAccounts = pgTable("billing_accounts", {
   payerType: text("payer_type", { enum: ["employer", "broker"] }).notNull().default("employer"),
   paymentMethodStatus: text("payment_method_status", { enum: ["none", "pending", "on_file"] }).notNull().default("none"),
   processorCustomerId: text("processor_customer_id"),
+  processorPaymentMethodId: text("processor_payment_method_id"),
   paymentMethodSummary: text("payment_method_summary"),
   brokerEmail: text("broker_email"),
   linkExpiresAt: timestamp("link_expires_at", { withTimezone: true }),
@@ -478,6 +545,8 @@ export const employerCharges = pgTable("employer_charges", {
   refType: text("ref_type"),
   refId: text("ref_id"),
   invoicedAt: timestamp("invoiced_at", { withTimezone: true }),
+  /** Stripe PaymentIntent that collected this charge from the employer or broker. */
+  processorRef: text("processor_ref"),
   createdAt: createdAt(),
 });
 
@@ -573,3 +642,98 @@ export const auditLog = pgTable(
   },
   (t) => [index("audit_company_at").on(t.companyId, t.at)],
 );
+
+/** CAR-2: every enrollment or termination sent to a carrier (or to the employer to forward), with confirmation. */
+export const carrierUpdates = pgTable(
+  "carrier_updates",
+  {
+    id: id(),
+    companyId: companyRef(),
+    eventId: text("event_id").references(() => qualifyingEvents.id, { onDelete: "cascade" }),
+    planId: text("plan_id").references(() => plans.id),
+    carrierId: text("carrier_id").references(() => carriers.id),
+    action: text("action", { enum: ["reinstate", "terminate", "rate_change"] }).notNull(),
+    qbIds: jsonb("qb_ids").$type<string[]>().notNull(),
+    effectiveDate: day("effective_date").notNull(),
+    details: jsonb("details").$type<Record<string, unknown>>().notNull(),
+    sentTo: text("sent_to").notNull(),
+    channel: text("channel", { enum: ["email_carrier", "email_employer", "portal", "edi"] }).notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    confirmedBy: text("confirmed_by"),
+  },
+  (t) => [index("carrier_updates_event").on(t.eventId)],
+);
+
+/** PAY-2: one uploaded lockbox deposit file, and each check line in it. */
+export const lockboxBatches = pgTable("lockbox_batches", {
+  id: id(),
+  fileName: text("file_name").notNull(),
+  depositDate: day("deposit_date").notNull(),
+  itemCount: integer("item_count").notNull(),
+  total: integer("total").notNull(),
+  matchedCount: integer("matched_count").notNull(),
+  importedBy: text("imported_by"),
+  createdAt: createdAt(),
+});
+
+export const lockboxItems = pgTable(
+  "lockbox_items",
+  {
+    id: id(),
+    batchId: text("batch_id").notNull().references(() => lockboxBatches.id, { onDelete: "cascade" }),
+    companyId: text("company_id").references(() => companies.id),
+    reference: text("reference"),
+    payerName: text("payer_name"),
+    checkNumber: text("check_number"),
+    amount: integer("amount").notNull(),
+    postmarkDate: day("postmark_date"),
+    status: text("status", { enum: ["matched", "unmatched", "resolved", "returned"] }).notNull(),
+    invoiceId: text("invoice_id").references(() => premiumInvoices.id),
+    paymentId: text("payment_id"),
+    note: text("note"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("lockbox_items_batch_check").on(t.batchId, t.checkNumber, t.amount)],
+);
+
+/** PAY-4: premiums paid out to the employer (or carrier) for a period, with its report. */
+export const remittances = pgTable(
+  "remittances",
+  {
+    id: id(),
+    companyId: companyRef(),
+    /** Collection month, YYYY-MM. */
+    period: text("period").notNull(),
+    payee: text("payee", { enum: ["employer", "carrier"] }).notNull().default("employer"),
+    total: integer("total").notNull(),
+    paymentCount: integer("payment_count").notNull(),
+    lines: jsonb("lines").$type<{ name: string; invoice: string; paidOn: string; amount: number; method: string }[]>().notNull(),
+    documentId: text("document_id").references(() => documents.id),
+    status: text("status", { enum: ["pending_payout", "paid"] }).notNull().default("pending_payout"),
+    payoutRef: text("payout_ref"),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    paidBy: text("paid_by"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("remittances_company_period_payee").on(t.companyId, t.period, t.payee)],
+);
+
+/** PAY-3: refunds out of the premium trust account. */
+export const refunds = pgTable("refunds", {
+  id: id(),
+  companyId: companyRef(),
+  paymentId: text("payment_id").notNull().references(() => payments.id),
+  amount: integer("amount").notNull(),
+  reason: text("reason").notNull(),
+  processorRef: text("processor_ref"),
+  createdBy: text("created_by"),
+  createdAt: createdAt(),
+});
+
+/** Stripe (and other) webhook events already processed, so a redelivery is a no-op. */
+export const processedWebhooks = pgTable("processed_webhooks", {
+  id: text("id").primaryKey(),
+  provider: text("provider").notNull(),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+});

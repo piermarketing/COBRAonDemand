@@ -3,6 +3,7 @@
 import {
   addBillingMethodDev,
   cancelEvent,
+  confirmCarrierUpdate,
   confirmEvent,
   confirmModule,
   connectSandbox,
@@ -269,4 +270,15 @@ export async function cancelEventAction(eventId: string, _: FormState, fd: FormD
   }
   revalidatePath("/dashboard", "layout");
   redirect(`/dashboard/events/${eventId}?done=${cancelled ? "cancelled" : "reversal"}`);
+}
+
+export async function confirmCarrierUpdateAction(updateId: string, _: FormState): Promise<FormState> {
+  try {
+    const { company, actor } = await requireWriter();
+    await confirmCarrierUpdate(updateId, actor, company.id);
+    revalidatePath("/dashboard", "layout");
+    return { ok: "Marked done." };
+  } catch (err) {
+    return toFormError(err);
+  }
 }
