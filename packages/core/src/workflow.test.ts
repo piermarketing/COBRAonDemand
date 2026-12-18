@@ -84,6 +84,17 @@ describe("full COBRA lifecycle", () => {
 
   let eventId = "";
 
+  it("sends the general notice once to new enrollees covered after go-live, not to existing members", async () => {
+    await core.simulateSandboxChange(companyId, { kind: "hire", employeeSourceId: "E104", firstName: "Emery", lastName: "Stone", effectiveDate: "2026-10-28", planSourceId: "MED-HMO", spouse: { firstName: "Quinn", dateOfBirth: "1993-05-05" } }, user);
+    expect(await core.runJob("general-notices")).toEqual({ sent: 1 });
+    expect(await core.runJob("general-notices")).toEqual({ sent: 0 }); // once per employee
+    const db = await getDb();
+    const [n] = await db.select().from(tables.notices).where(eq(tables.notices.type, "general_notice"));
+    expect(n).toMatchObject({ addresseeName: "Emery and Quinn Stone", channel: "email_and_mail", deadline: "2027-01-26" });
+    const doc = await core.getNoticeDocument(companyId, n!.id);
+    expect(Buffer.from(doc!.bytes.slice(0, 5)).toString()).toBe("%PDF-");
+  }, 60_000);
+
   it("detects a termination from sync, holds for confirmation, then sends one packet per address", async () => {
     const sync = await core.simulateSandboxChange(companyId, { kind: "terminate", employeeSourceId: "E100", terminationDate: "2026-10-23" }, user);
     expect(sync.eventsCreated).toHaveLength(1);
@@ -105,7 +116,7 @@ describe("full COBRA lifecycle", () => {
 
     const db = await getDb();
     const charges = await db.select().from(tables.employerCharges).where(eq(tables.employerCharges.companyId, companyId));
-    expect(charges.map((c) => [c.type, c.amount])).toEqual([["packet", 1200]]);
+    expect(charges.map((c) => [c.type, c.amount])).toEqual([["manual_admin", 2500], ["packet", 1200]]); // general notice mailed + election packet
   }, 60_000);
 
   let qbId = "";

@@ -102,7 +102,7 @@ class Writer {
 /** Render a packet as one PDF: each document starts on a new page (NOT-3). Cover page carries the enrollee QR code (NOT-7). */
 export async function renderPacketPdf(packet: Packet, opts: { administratorName: string }): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  pdf.setTitle(packet.kind === "election" ? "COBRA election packet" : "COBRA notice");
+  pdf.setTitle(packet.kind === "election" ? "COBRA election packet" : packet.kind === "general" ? "General notice of COBRA rights" : "COBRA notice");
   pdf.setAuthor(opts.administratorName);
   pdf.setCreationDate(new Date(`${packet.noticeDate}T12:00:00Z`));
   const fonts = { regular: await pdf.embedFont(StandardFonts.Helvetica), bold: await pdf.embedFont(StandardFonts.HelveticaBold) };

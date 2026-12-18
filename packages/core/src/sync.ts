@@ -75,12 +75,31 @@ export async function getIntegrations(companyId: string) {
  */
 export async function simulateSandboxChange(
   companyId: string,
-  change: { kind: "terminate"; employeeSourceId: string; terminationDate: string; reason?: string } | { kind: "rehire"; employeeSourceId: string },
+  change:
+    | { kind: "terminate"; employeeSourceId: string; terminationDate: string; reason?: string }
+    | { kind: "rehire"; employeeSourceId: string }
+    | { kind: "hire"; employeeSourceId: string; firstName: string; lastName: string; effectiveDate: string; planSourceId: string; spouse?: { firstName: string; dateOfBirth: string } },
   actor: Actor,
 ) {
   const [integration] = (await getIntegrations(companyId)).filter((i) => i.provider === "sandbox");
   if (!integration) throw new UserError("Connect the sandbox data source first.");
   const snapshot = structuredClone(integration.lastSnapshot as CanonicalSnapshot);
+  if (change.kind === "hire") {
+    if (snapshot.employees.some((e) => e.sourceId === change.employeeSourceId)) throw new UserError("That employee already exists.");
+    const address = { line1: "200 Synthetic St", city: "Long Beach", state: "CA", postalCode: "90802" };
+    snapshot.employees.push({ sourceId: change.employeeSourceId, firstName: change.firstName, lastName: change.lastName, dateOfBirth: "1992-01-15", ssnLast4: "9999", address, personalEmail: `${change.firstName.toLowerCase()}.${change.lastName.toLowerCase()}@example.com`, status: "active", hireDate: change.effectiveDate, weeklyHours: 40 });
+    const people = [change.employeeSourceId];
+    if (change.spouse) {
+      const sid = `${change.employeeSourceId}-D1`;
+      snapshot.dependents.push({ sourceId: sid, employeeSourceId: change.employeeSourceId, firstName: change.spouse.firstName, lastName: change.lastName, dateOfBirth: change.spouse.dateOfBirth, relationship: "spouse" });
+      people.push(sid);
+    }
+    for (const p of people) {
+      snapshot.enrollments.push({ personSourceId: p, employeeSourceId: change.employeeSourceId, planSourceId: change.planSourceId, tier: change.spouse ? "employee_spouse" : "employee", effectiveDate: change.effectiveDate });
+    }
+    snapshot.takenAt = new Date().toISOString();
+    return runSync(integration.id, snapshot, actor);
+  }
   const emp = snapshot.employees.find((e) => e.sourceId === change.employeeSourceId);
   if (!emp) throw new UserError("Employee not found in the source system.");
   if (change.kind === "terminate") {

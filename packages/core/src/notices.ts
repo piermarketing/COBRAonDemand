@@ -1,7 +1,8 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { documentStore, getDb, tables, type Address } from "@cod/db";
-import { buildPacket, formatDate, packetTemplateVersions, renderPacketPdf, sha256Hex, type NoticePlan, type PacketContext } from "@cod/notices";
+import { buildGeneralNotice, buildPacket, formatDate, packetTemplateVersions, renderPacketPdf, sha256Hex, type NoticePlan, type PacketContext } from "@cod/notices";
 import {
+  addDays,
   addMonths,
   assertTransition,
   cobraMonthlyPremium,
@@ -248,4 +249,70 @@ export async function getNoticeDocument(companyId: string, noticeId: string) {
 export async function listNoticesForEvent(eventId: string) {
   const db = await getDb();
   return db.select().from(tables.notices).where(eq(tables.notices.eventId, eventId));
+}
+
+/**
+ * General (initial) notice (NOT-17, 29 CFR 2590.606-1): due within 90 days of
+ * coverage starting, to the employee and a covered spouse at their address.
+ * Electronic only with consent; otherwise mailed, with the manual fee.
+ */
+export async function sendGeneralNotice(companyId: string, employeeId: string, actor: Actor = SYSTEM) {
+  const db = await getDb();
+  const company = await getCompany(companyId);
+  const [employee] = await db.select().from(tables.employees).where(and(eq(tables.employees.id, employeeId), eq(tables.employees.companyId, companyId)));
+  if (!employee) return null;
+  const covs = await db.select().from(tables.coverages).where(and(eq(tables.coverages.employeeId, employeeId), isNull(tables.coverages.endDate)));
+  if (covs.length === 0) return null;
+  const spouse = (await db.select().from(tables.dependents).where(eq(tables.dependents.employeeId, employeeId))).find(
+    (d) => d.relationship === "spouse" && covs.some((c) => c.dependentId === d.id),
+  );
+  const coverageStart = covs.map((c) => c.startDate).sort()[0]!;
+  const administrator = await administratorForCompany(company.id);
+  const noticeDate = today();
+  const packet = buildGeneralNotice({
+    noticeDate,
+    employer: { name: company.legalName, addressLines: [company.addressLine1 ?? "", `${company.city ?? ""}, ${company.state} ${company.postalCode ?? ""}`], phone: company.phone ?? undefined, state: company.state },
+    administrator,
+    planName: company.planName ?? `${company.legalName} Group Health Plan`,
+    addressee: { name: [employee.firstName, spouse && !spouse.address ? `and ${spouse.firstName}` : "", employee.lastName].filter(Boolean).join(" "), addressLines: addressLines(employee.address), email: employee.email ?? undefined },
+    coveredNames: [`${employee.firstName} ${employee.lastName}`, ...(spouse ? [`${spouse.firstName} ${spouse.lastName}`] : [])],
+    coverageStart,
+    portalUrl: enrolleeUrl(company.slug),
+  });
+  const pdf = await renderPacketPdf(packet, { administratorName: administrator.name });
+  const doc = await storeDocument(company.id, "general_notice", pdf);
+  const consented = await hasActiveConsent(employee.id, employee.email);
+  const channel = consented ? "email" : employee.email ? "email_and_mail" : "mail";
+  const [notice] = await db
+    .insert(tables.notices)
+    .values({
+      companyId: company.id,
+      employeeId: employee.id,
+      addresseeName: packet.addressee.name,
+      addresseeEmail: employee.email,
+      type: "general_notice",
+      templateVersions: packetTemplateVersions(packet),
+      packet,
+      documentId: doc.id,
+      deadline: addDays(coverageStart, FEDERAL.generalNoticeDays),
+      sentAt: new Date(),
+      channel,
+      status: "sent",
+    })
+    .returning();
+  const related = { companyId: company.id, relatedType: "notice", relatedId: notice!.id };
+  if (employee.email) {
+    await sendEmail(employee.email, `Your COBRA rights under the ${company.planName ?? "group health plan"}`, `Your group health coverage with ${company.legalName} includes COBRA continuation rights. Please read and keep your general notice: ${enrolleeUrl(company.slug)}`, related);
+  }
+  if (channel !== "email") {
+    const tracking = await sendPrintMail(packet.addressee.name, packet.addressee.addressLines, "General notice of COBRA rights", related);
+    await db.update(tables.notices).set({ mailTrackingId: tracking }).where(eq(tables.notices.id, notice!.id));
+    await recordEmployerCharge(company.id, "manual_admin", 1, { type: "notice", id: notice!.id });
+  }
+  // A spouse at a different address gets their own copy by mail.
+  if (spouse?.address && addressKey(spouse.address) !== addressKey(employee.address)) {
+    await sendPrintMail(`${spouse.firstName} ${spouse.lastName}`, addressLines(spouse.address), "General notice of COBRA rights", related);
+  }
+  await audit(actor, { companyId: company.id, action: "notice.general_sent", entityType: "notice", entityId: notice!.id, after: { channel, sha256: doc.sha256 } });
+  return notice!;
 }

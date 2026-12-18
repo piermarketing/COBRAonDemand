@@ -10,6 +10,12 @@ export function today(): IsoDate {
   return todayIso();
 }
 
+/** A timestamp on the (possibly overridden) business day, for dates stored as timestamps. */
+export function businessNow(): Date {
+  const d = today();
+  return d === todayIso() ? new Date() : new Date(`${d}T12:00:00Z`);
+}
+
 export const isProduction = () => process.env.NODE_ENV === "production";
 
 /** Root domain; employers get {slug}.{root} (SET-11). */

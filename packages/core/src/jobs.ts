@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, lte } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, lte } from "drizzle-orm";
 import { getDb, tables } from "@cod/db";
 import { premiumInvoicedPosting } from "@cod/billing";
 import {
@@ -24,7 +24,7 @@ import { householdPremiums, payInvoice, refreshInvoiceStatus } from "./enrollmen
 import { today } from "./env";
 import { sendLifecycleNotice } from "./lifecycle-notices";
 import { sendEmail } from "./messaging";
-import { sendEventPackets } from "./notices";
+import { sendEventPackets, sendGeneralNotice } from "./notices";
 import { notifyCarriers } from "./carriers";
 import { openTask } from "./tasks";
 
@@ -320,7 +320,36 @@ export async function employerBillingJob(asOf = today()) {
   return { period, companiesCharged: charged };
 }
 
+/**
+ * Daily: general (initial) notices (NOT-17) for employees whose coverage
+ * began on or after the employer went live, within the 90-day window. Plan
+ * members covered before go-live got theirs from the prior administrator.
+ */
+export async function generalNoticesJob(asOf = today()) {
+  const db = await getDb();
+  const companies = await db.select().from(tables.companies).where(eq(tables.companies.status, "live"));
+  let sent = 0;
+  for (const company of companies) {
+    if (!company.liveAt) continue;
+    const liveOn = company.liveAt.toISOString().slice(0, 10);
+    const already = new Set(
+      (await db.select({ employeeId: tables.notices.employeeId }).from(tables.notices).where(and(eq(tables.notices.companyId, company.id), eq(tables.notices.type, "general_notice")))).map((r) => r.employeeId),
+    );
+    const employees = await db.select().from(tables.employees).where(and(eq(tables.employees.companyId, company.id), eq(tables.employees.status, "active")));
+    for (const employee of employees) {
+      if (already.has(employee.id)) continue;
+      const covs = await db.select().from(tables.coverages).where(and(eq(tables.coverages.employeeId, employee.id), isNull(tables.coverages.endDate)));
+      const start = covs.map((c) => c.startDate).sort()[0];
+      if (!start || compareDates(start, liveOn) < 0 || compareDates(start, asOf) > 0) continue;
+      if (daysBetween(start, asOf) > 90) continue;
+      if (await sendGeneralNotice(company.id, employee.id)) sent++;
+    }
+  }
+  return { sent };
+}
+
 export const JOBS = {
+  "general-notices": generalNoticesJob,
   "send-election-notices": sendElectionNoticesJob,
   "close-election-windows": closeElectionWindowsJob,
   "initial-premium-check": initialPremiumCheckJob,

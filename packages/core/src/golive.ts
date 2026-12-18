@@ -3,7 +3,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { getDb, tables } from "@cod/db";
 import { audit, type Actor } from "./audit";
 import { getCompany, setModuleStatus, UserError } from "./companies";
-import { appBaseUrl } from "./env";
+import { appBaseUrl, businessNow } from "./env";
 import { sendEmail } from "./messaging";
 import { E_DELIVERY_DISCLOSURE_VERSION } from "./notices";
 import { setupOverview } from "./setup";
@@ -49,7 +49,7 @@ export async function goLive(companyId: string, actor: Actor) {
   if (company.regime !== "federal") throw new UserError("Federal COBRA requires 20+ employees in the prior calendar year.");
 
   const db = await getDb();
-  await db.update(tables.companies).set({ status: "live", liveAt: new Date() }).where(eq(tables.companies.id, companyId));
+  await db.update(tables.companies).set({ status: "live", liveAt: businessNow() }).where(eq(tables.companies.id, companyId));
   await setModuleStatus(companyId, "review", "complete", { userId: actor.id ?? undefined });
 
   const employees = await db

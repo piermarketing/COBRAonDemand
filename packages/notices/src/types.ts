@@ -79,7 +79,7 @@ export interface NoticeDocument {
 }
 
 export interface Packet {
-  kind: "election" | "unavailability";
+  kind: "election" | "unavailability" | "general";
   noticeDate: IsoDate;
   addressee: PacketContext["addressee"];
   documents: NoticeDocument[];
