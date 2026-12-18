@@ -218,6 +218,23 @@ describe("full COBRA lifecycle", () => {
     expect((await core.getEvent(companyId, eventsCreated[0]!)).status).toBe("cancelled");
   }, 60_000);
 
+  it("notices a premium change 45 days before new rates take effect and bills the new rate", async () => {
+    const db = await getDb();
+    const plans = await db.select().from(tables.plans).where(eq(tables.plans.companyId, companyId));
+    const medical = plans.find((p) => p.code === "MED-PPO")!;
+    await db.insert(tables.planRates).values({ planId: medical.id, tier: "family", monthlyCost: 200_000, effectiveFrom: "2027-02-01" });
+
+    expect(await core.runJob("rate-change-notices", "2026-12-01")).toEqual({ sent: 0 }); // too early
+    expect(await core.runJob("rate-change-notices", "2026-12-20")).toEqual({ sent: 1 });
+    expect(await core.runJob("rate-change-notices", "2026-12-21")).toEqual({ sent: 0 }); // once per change
+
+    const jan = await core.householdPremiums(eventId, "2027-01-01");
+    const feb = await core.householdPremiums(eventId, "2027-02-01");
+    expect(feb.monthly - jan.monthly).toBe(15_000);
+    const msgs = await db.select().from(tables.messages).where(eq(tables.messages.relatedId, `${eventId}:rate-change-2027-02-01`));
+    expect(msgs[0]!.body).toContain("Gold PPO 500: $1,850.00 to $2,000.00 a month");
+  }, 60_000);
+
   it("terminates coverage for nonpayment after the grace period", async () => {
     process.env.COD_TODAY = "2027-02-03";
     // Remove autopay so February's invoice goes unpaid.

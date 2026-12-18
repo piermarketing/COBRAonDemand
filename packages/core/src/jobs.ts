@@ -143,7 +143,7 @@ export async function generateInvoicesJob(asOf = today()) {
   for (const eventId of eventIds) {
     const invoices = await db.select().from(tables.premiumInvoices).where(eq(tables.premiumInvoices.eventId, eventId));
     if (invoices.some((i) => i.status !== "void" && compareDates(i.periodStart, monthStart) <= 0 && compareDates(i.periodEnd, monthStart) >= 0)) continue;
-    const { event, covered, lines, monthly, maxEnd } = await householdPremiums(eventId);
+    const { event, covered, lines, monthly, maxEnd } = await householdPremiums(eventId, monthStart);
     if (monthly === 0 || compareDates(maxEnd, monthStart) < 0) continue;
     const periods = premiumPeriods(covered[0]!.cobraStart, asOf, maxEnd, monthly);
     const index = periods.findIndex((p) => p.dueDate === monthStart);
@@ -348,11 +348,63 @@ export async function generalNoticesJob(asOf = today()) {
   return { sent };
 }
 
+/**
+ * Daily: tell each covered household about a premium change at least 30 days
+ * before new plan rates take effect (NOT-17). Rates are loaded from the plan
+ * feed or the plans module with a future effective date.
+ */
+export async function rateChangeNoticesJob(asOf = today()) {
+  const db = await getDb();
+  const horizon = addDays(asOf, COMPANY_POLICY.rateChangeNoticeDays);
+  const qbs = await db.select().from(tables.qualifiedBeneficiaries).where(inArray(tables.qualifiedBeneficiaries.status, ["elected", "active", "grace"]));
+  const eventIds = [...new Set(qbs.map((q) => q.eventId))];
+  let sent = 0;
+  for (const eventId of eventIds) {
+    const [event] = await db.select().from(tables.qualifyingEvents).where(eq(tables.qualifyingEvents.id, eventId));
+    const planIds = event!.coverageSnapshot?.plans.map((p) => p.planId) ?? [];
+    if (planIds.length === 0) continue;
+    const upcoming = [
+      ...new Set(
+        (await db.select({ effectiveFrom: tables.planRates.effectiveFrom }).from(tables.planRates).where(inArray(tables.planRates.planId, planIds)))
+          .map((r) => r.effectiveFrom)
+          .filter((d) => compareDates(d, asOf) > 0 && compareDates(d, horizon) <= 0),
+      ),
+    ].sort();
+    for (const effective of upcoming) {
+      const before = await householdPremiums(eventId, addDays(effective, -1));
+      const after = await householdPremiums(eventId, effective);
+      if (before.monthly === after.monthly || after.covered.length === 0) continue;
+      if (compareDates(after.maxEnd, effective) < 0) continue;
+      const changes = after.lines
+        .map((l) => {
+          const prior = before.lines.find((b) => b.planId === l.planId);
+          return prior && prior.amount !== l.amount ? `${l.planName}: ${formatCents(prior.amount)} to ${formatCents(l.amount)} a month` : null;
+        })
+        .filter(Boolean);
+      const ok = await sendLifecycleNotice({
+        eventId,
+        qbIds: after.covered.map((q) => q.id),
+        type: "rate_change",
+        subject: `Your COBRA premium changes on ${effective}`,
+        body: [
+          `The group health plan's rates change on ${effective}. Your COBRA premium changes from ${formatCents(before.monthly)} to ${formatCents(after.monthly)} a month, starting with the payment due ${effective}.`,
+          ...changes,
+          "Your COBRA premium is based on the plan's cost, calculated the same way as before. If you pay by autopay, the new amount is charged automatically.",
+        ].join("\n"),
+        dedupeKey: `rate-change-${effective}`,
+      });
+      if (ok) sent++;
+    }
+  }
+  return { sent };
+}
+
 export const JOBS = {
   "general-notices": generalNoticesJob,
   "send-election-notices": sendElectionNoticesJob,
   "close-election-windows": closeElectionWindowsJob,
   "initial-premium-check": initialPremiumCheckJob,
+  "rate-change-notices": rateChangeNoticesJob,
   "generate-invoices": generateInvoicesJob,
   "grace-period-check": gracePeriodCheckJob,
   "max-coverage-check": maxCoverageCheckJob,

@@ -102,5 +102,7 @@ export const COMPANY_POLICY = {
   opsAlertDaysBeforeDeadline: 2,
   gracePeriodWarningDays: [15, 25],
   maxCoverageWarningDays: [180, 60, 30],
+  /** Days before new plan rates take effect that households are told (NOT-17). */
+  rateChangeNoticeDays: 45,
   defaultAutoProceedDays: 3,
 };

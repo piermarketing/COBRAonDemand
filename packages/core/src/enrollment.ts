@@ -274,9 +274,20 @@ export async function submitElections(sub: ElectionSubmission) {
 }
 
 /** Monthly premium for the household: per plan, the tier of whoever elected it. */
-export async function householdPremiums(eventId: string) {
+/**
+ * What the household owes each month. With `asOf`, uses the plan's rate
+ * history (a new plan year's rates, NOT-17 rate changes) and falls back to
+ * the rates frozen in the event's coverage snapshot.
+ */
+export async function householdPremiums(eventId: string, asOf?: string) {
   const db = await getDb();
   const [event] = await db.select().from(tables.qualifyingEvents).where(eq(tables.qualifyingEvents.id, eventId));
+  const planIds = event!.coverageSnapshot!.plans.map((p) => p.planId);
+  const history = asOf && planIds.length ? await db.select().from(tables.planRates).where(inArray(tables.planRates.planId, planIds)) : [];
+  const rateAt = (planId: string, tier: string) =>
+    history
+      .filter((r) => r.planId === planId && r.tier === tier && compareDates(r.effectiveFrom, asOf!) <= 0)
+      .sort((a, b) => compareDates(b.effectiveFrom, a.effectiveFrom))[0];
   const qbs = await db.select().from(tables.qualifiedBeneficiaries).where(eq(tables.qualifiedBeneficiaries.eventId, eventId));
   const electionRows = await db.select().from(tables.elections).where(eq(tables.elections.eventId, eventId));
   const covered = qbs.filter((q) => ["elected", "active", "grace"].includes(q.status));
@@ -288,7 +299,7 @@ export async function householdPremiums(eventId: string) {
     });
     const tier = deriveTier(electing.map((q) => q.relationship as Relationship));
     if (!tier) continue;
-    let rate = plan.rates.find((r) => r.tier === tier);
+    let rate: { tier: string; monthlyCost: number } | undefined = rateAt(plan.planId, tier) ?? plan.rates.find((r) => r.tier === tier);
     if (!rate) {
       rate = plan.rates.find((r) => r.tier === plan.tier);
       await openTask({ companyId: event!.companyId, type: "missing_rate", title: `No ${TIER_LABELS[tier]} rate for ${plan.name}`, detail: "Billed at the original tier until the rate is supplied.", entityType: "qualifying_event", entityId: eventId });
