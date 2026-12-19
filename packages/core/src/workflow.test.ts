@@ -163,8 +163,8 @@ describe("full COBRA lifecycle", () => {
       stateNoticesReviewed: true,
     });
     expect(confirmationCode).toMatch(/^[A-Z2-9]{8}$/);
-    // Medical: family ($1,850). Dental: Avery + Jamie = employee + child(ren) ($90). First month only (Nov 2026).
-    expect(invoice).toMatchObject({ amountDue: 194_000, dueDate: "2026-10-28", finalPaymentDate: "2026-12-12", periodStart: "2026-11-01", periodEnd: "2026-11-30" });
+    // Medical: family ($1,850). Dental: Avery + Jamie = employee + child(ren) ($90). First month only (Nov 2026), at 102% (100% + 2% admin fee).
+    expect(invoice).toMatchObject({ amountDue: 197_880, dueDate: "2026-10-28", finalPaymentDate: "2026-12-12", periodStart: "2026-11-01", periodEnd: "2026-11-30" });
 
     const account = await core.createEnrolleeAccount(qbId, "avery.chen@example.com", "another-long-pass");
     const method = await core.addPaymentMethod(account.id, "ach", true, { type: "enrollee", id: qbId });
@@ -230,9 +230,9 @@ describe("full COBRA lifecycle", () => {
 
     const jan = await core.householdPremiums(eventId, "2027-01-01");
     const feb = await core.householdPremiums(eventId, "2027-02-01");
-    expect(feb.monthly - jan.monthly).toBe(15_000);
+    expect(feb.monthly - jan.monthly).toBe(15_300); // $150 rate increase at 102%
     const msgs = await db.select().from(tables.messages).where(eq(tables.messages.relatedId, `${eventId}:rate-change-2027-02-01`));
-    expect(msgs[0]!.body).toContain("Gold PPO 500: $1,850.00 to $2,000.00 a month");
+    expect(msgs[0]!.body).toContain("Gold PPO 500: $1,887.00 to $2,040.00 a month");
   }, 60_000);
 
   it("terminates coverage for nonpayment after the grace period", async () => {

@@ -213,7 +213,7 @@ export default async function ModulePage({ params }: { params: Promise<{ module:
               ])}
               empty="No plans yet."
             />
-            <p className="mt-3 text-xs text-ink-muted">COBRA premiums are 100% of the total monthly cost shown. Life and disability plans are kept but not offered to enrollees.</p>
+            <p className="mt-3 text-xs text-ink-muted">Enrollees pay 102% of the total monthly cost shown (100% plus a 2% admin fee). Life and disability plans are kept but not offered to enrollees.</p>
           </Card>
           <PlanForm />
         </>

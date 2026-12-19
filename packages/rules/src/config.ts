@@ -93,11 +93,12 @@ export const STATES: Record<string, StateRules> = {
 
 /**
  * Company policy, separate from what the law allows: COBRA on Demand bills
- * enrollees 100% of the total plan cost and never adds the 2% admin fee.
+ * enrollees 102% of the total plan cost (100% of the premium plus a 2% admin
+ * fee), and 150% during the disability extension. Both equal the legal cap.
  */
 export const COMPANY_POLICY = {
-  enrolleePremiumMultiplier: 1.0,
-  enrolleePremiumMultiplierDisability: 1.0,
+  enrolleePremiumMultiplier: 1.02,
+  enrolleePremiumMultiplierDisability: 1.5,
   /** Ops is alerted when an unsent notice is this close to its deadline. */
   opsAlertDaysBeforeDeadline: 2,
   gracePeriodWarningDays: [15, 25],

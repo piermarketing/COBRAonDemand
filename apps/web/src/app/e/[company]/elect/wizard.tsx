@@ -165,7 +165,7 @@ export function ElectionWizard(props: {
             </section>
           ))}
           <div className="flex items-center justify-between rounded-lg bg-white px-4 py-3">
-            <span className="text-sm text-ink-soft">Total monthly premium (100% of plan cost, no fees added)</span>
+            <span className="text-sm text-ink-soft">Total monthly premium (102% of plan cost: 100% plus a 2% admin fee)</span>
             <strong className="text-lg tabular-nums">{formatCents(total)}</strong>
           </div>
           <a href={props.state === "CA" ? "https://www.coveredca.com" : "https://www.healthcare.gov"} target="_blank" rel="noreferrer" className="inline-block text-sm text-brand underline">

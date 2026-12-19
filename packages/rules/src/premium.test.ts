@@ -12,8 +12,9 @@ import {
 } from "./premium";
 
 describe("premiums", () => {
-  it("charges 100% of total plan cost and stays under the legal cap", () => {
-    expect(cobraMonthlyPremium(85_000)).toBe(85_000);
+  it("charges 102% of total plan cost (100% + 2% admin fee) and stays within the legal cap", () => {
+    expect(cobraMonthlyPremium(85_000)).toBe(86_700);
+    expect(cobraMonthlyPremium(85_000, { disability: true })).toBe(127_500);
     expect(legalMaxPremium(85_000)).toBe(86_700);
     expect(legalMaxPremium(85_000, { disability: true })).toBe(127_500);
     expect(legalMaxPremium(85_000, { regime: "state_extension", state: "CA" })).toBe(93_500);

@@ -29,7 +29,7 @@ export default function Pricing() {
       </div>
 
       <ul className="mt-6 space-y-2 text-sm text-ink-soft">
-        <li>• Enrollees pay 100% of the plan cost. No admin fee or card fee is added for them.</li>
+        <li>• Enrollees pay 102% of the plan cost (100% plus the 2% admin fee the law allows). No card fee is added.</li>
         <li>• Optional company-paid COBRA: set the months and percent per event or as a default.</li>
         <li>• Paper is the exception: a manual administration fee applies per participant without e-delivery consent.</li>
       </ul>

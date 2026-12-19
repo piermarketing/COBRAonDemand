@@ -113,7 +113,7 @@ export function electionNotice(ctx: PacketContext): NoticeDocument {
     {
       heading: "How much it costs",
       paragraphs: [
-        "The monthly premiums above are 100% of the total cost of the coverage (what you and your employer together paid). The law allows the Plan to charge up to 102%; no administrative fee is added.",
+        "The monthly premiums above are 102% of the total cost of the coverage: 100% of the cost (what you and your employer together paid) plus a 2% administrative fee, which the law allows. During a disability extension (months 19–29) the premium may be up to 150%.",
         ...(ctx.subsidy
           ? [`${ctx.employer.name} will pay ${ctx.subsidy.percent}% of your premium for the first ${ctx.subsidy.months} month(s). Your invoices will show the employer share and your share.`]
           : []),
@@ -189,7 +189,7 @@ export function rateSheet(ctx: PacketContext): NoticeDocument {
   const tierHeaders = Array.from(new Set(ctx.plans.flatMap((p) => p.rates.map((r) => r.tier))));
   return doc("rate_sheet", "Premium rates and payment schedule", "29 CFR 2590.606-4", [
     {
-      paragraphs: ["Monthly COBRA premiums at 100% of the total plan cost. No administrative fee or surcharge is added."],
+      paragraphs: ["Monthly COBRA premiums at 102% of the total plan cost: 100% of the cost plus a 2% administrative fee."],
       table: {
         headers: ["Plan", ...tierHeaders],
         rows: ctx.plans.map((p) => [p.name, ...tierHeaders.map((t) => {

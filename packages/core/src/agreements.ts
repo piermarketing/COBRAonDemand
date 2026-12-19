@@ -27,12 +27,12 @@ export const AGREEMENTS: AgreementText[] = [
   },
   {
     type: "service_agreement",
-    version: "svc-2026.10-draft",
+    version: "svc-2026.12-draft",
     title: "COBRA Administration Service Agreement",
     body: [
       "The employer appoints COBRA on Demand as COBRA administrator for its group health plans. COBRA on Demand sends election, payment, early termination and coverage-ending notices; the employer remains responsible for reporting qualifying events within 30 days, which the connected data source does automatically.",
       "Administration is electronic-only. The employer will tell all covered employees that COBRA is administered electronically and will roll out the electronic-delivery consent request. Notices to people without consent are mailed automatically, and a manual administration fee per participant per month is billed to the employer. That fee may not be passed on to employees or beneficiaries.",
-      "Enrollees are billed 100% of the total plan cost. No administrative fee, percentage or surcharge is added to enrollee premiums.",
+      "Enrollees are billed 102% of the total plan cost: 100% of the premium plus a 2% administrative fee (150% during a disability extension), as COBRA allows. No other fee or surcharge is added to enrollee premiums.",
       "Premiums are collected into a trust account held by COBRA on Demand and remitted monthly with a remittance report.",
       "Records are kept for the term of the agreement plus five years (Cal. Ins. Code 1759), and at least six years for ERISA purposes.",
     ],

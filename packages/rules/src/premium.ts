@@ -26,8 +26,9 @@ export function legalMaxPremium(totalMonthlyCost: Cents, opts: { disability?: bo
 }
 
 /**
- * Monthly COBRA premium charged to the enrollee. Company policy is 100% of the
- * total plan cost (employer + employee share) with no admin fee (BIL-4).
+ * Monthly COBRA premium charged to the enrollee. Company policy is 102% of the
+ * total plan cost (employer + employee share): 100% of the premium plus a 2%
+ * admin fee (BIL-4); 150% during the disability extension.
  */
 export function cobraMonthlyPremium(totalMonthlyCost: Cents, opts: { disability?: boolean } = {}): Cents {
   if (!Number.isInteger(totalMonthlyCost) || totalMonthlyCost < 0) {
